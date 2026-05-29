@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>☀️ Système Solaire ESP32</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{background:#0b0f1a;color:#e2e8f0;font-family:system-ui;padding:20px}
+        .container{max-width:1200px;margin:0 auto}
+        .header{text-align:center;margin-bottom:30px;padding:20px;background:#111827;border-radius:20px;border:1px solid #1e3a5f}
+        h1{background:linear-gradient(135deg,#00d4ff,#00ff9d);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+        .status{display:inline-block;padding:5px 15px;background:rgba(0,255,157,0.1);border-radius:20px;margin-top:10px;color:#00ff9d}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-bottom:20px}
+        .card{background:#111827;border:1px solid #1e3a5f;border-radius:20px;padding:25px;text-align:center}
+        .card-label{font-size:14px;text-transform:uppercase;color:#64748b;margin-bottom:15px}
+        .card-value{font-size:3rem;font-weight:bold;color:#00d4ff}
+        .progress-bar{height:4px;background:#1e3a5f;border-radius:2px;margin-top:15px;overflow:hidden}
+        .progress-fill{height:100%;border-radius:2px;transition:width 0.5s}
+        .blue{background:#00d4ff}
+        .green{background:#00ff9d}
+        .warn{background:#ffb347}
+        .relay-card{display:flex;justify-content:space-between;align-items:center}
+        .relay-btn{padding:12px 30px;border:none;border-radius:30px;font-size:16px;font-weight:bold;cursor:pointer;transition:0.3s}
+        .relay-on{background:#00ff9d;color:#000}
+        .relay-off{background:#ff4d6d;color:#fff}
+        .relay-btn:hover{opacity:0.8;transform:scale(1.05)}
+        .footer{text-align:center;padding:20px;color:#64748b;font-size:12px;margin-top:30px}
+        @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+        .online{animation:pulse 2s infinite}
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>☀️ Système Solaire ESP32</h1>
+        <div class="status online">🟢 Connecté en temps réel</div>
+    </div>
+    <div class="grid">
+        <div class="card"><div class="card-label">🔋 Tension</div><div class="card-value" id="tension">--</div><div class="progress-bar"><div class="progress-fill blue" id="tension_bar"></div></div></div>
+        <div class="card"><div class="card-label">⚡ Courant</div><div class="card-value" id="courant">--</div><div class="progress-bar"><div class="progress-fill green" id="courant_bar"></div></div></div>
+        <div class="card"><div class="card-label">💪 Puissance</div><div class="card-value" id="puissance">--</div><div class="progress-bar"><div class="progress-fill warn" id="puissance_bar"></div></div></div>
+        <div class="card"><div class="card-label">🌡️ Température Batterie</div><div class="card-value" id="temp_bat">--</div></div>
+        <div class="card"><div class="card-label">🛰️ Température Panneau</div><div class="card-value" id="temp_pv">--</div></div>
+    </div>
+    <div class="grid">
+        <div class="card relay-card"><div><strong>🔘 Relais 1</strong><br><small>DC 5V</small></div><button class="relay-btn" id="btn_rl1" onclick="commanderRelais('rl1')">CHARGEMENT</button></div>
+        <div class="card relay-card"><div><strong>🔘 Relais 2</strong><br><small>AC 220V</small></div><button class="relay-btn" id="btn_rl2" onclick="commanderRelais('rl2')">CHARGEMENT</button></div>
+    </div>
+    <div class="footer">📡 Mise à jour temps réel | 🔥 Firebase | Dernière synchro: <span id="timestamp">--</span></div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+<script>
+    const firebaseConfig = { databaseURL: "https://esp32-solar-system-default-rtdb.firebaseio.com" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    function update(data) {
+        if(!data) return;
+        document.getElementById('tension').innerText = (data.tension||0).toFixed(1);
+        document.getElementById('courant').innerText = (data.courant||0).toFixed(2);
+        document.getElementById('puissance').innerText = (data.puissance||0).toFixed(1);
+        document.getElementById('temp_bat').innerText = (data.tempBatterie||0).toFixed(0);
+        document.getElementById('temp_pv').innerText = (data.tempPanneau||0).toFixed(0);
+        document.getElementById('tension_bar').style.width = Math.min(100,(data.tension||0)/15*100)+'%';
+        document.getElementById('courant_bar').style.width = Math.min(100,Math.abs(data.courant||0)/10*100)+'%';
+        document.getElementById('puissance_bar').style.width = Math.min(100,(data.puissance||0)/150*100)+'%';
+        
+        const b1 = document.getElementById('btn_rl1');
+        const b2 = document.getElementById('btn_rl2');
+        b1.innerText = data.relais1 ? '🔴 ÉTEINDRE' : '🟢 ALLUMER';
+        b1.className = 'relay-btn ' + (data.relais1 ? 'relay-on' : 'relay-off');
+        b2.innerText = data.relais2 ? '🔴 ÉTEINDRE' : '🟢 ALLUMER';
+        b2.className = 'relay-btn ' + (data.relais2 ? 'relay-on' : 'relay-off');
+        
+        if(data.timestamp) document.getElementById('timestamp').innerText = new Date(data.timestamp*1000).toLocaleTimeString();
+    }
+
+    async function commanderRelais(r) {
+        const ref = db.ref(`/commandes/${r}`);
+        const snap = await ref.once('value');
+        ref.set(snap.val() === 'ON' ? 'OFF' : 'ON');
+    }
+
+    db.ref('/solaire').on('value', s => update(s.val()));
+</script>
+</body>
+</html>
